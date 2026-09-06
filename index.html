@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>3D Village</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#8ec5e8}
+  #hud{position:fixed;left:12px;top:12px;font:13px system-ui,sans-serif;color:#fff;
+       text-shadow:0 1px 3px #0006;pointer-events:none}
+</style>
+</head>
+<body>
+<div id="hud">drag = rotate · scroll = zoom · right-drag = pan<br><span id="status">loading models…</span></div>
+
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+}}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+// CC0 models from Kenney's City Builder starter kit, served straight off jsDelivr.
+const BASE = 'https://cdn.jsdelivr.net/gh/KenneyNL/Starter-Kit-City-Builder@main/models/';
+const NAMES = ['grass','grass-trees','grass-trees-tall','pavement','pavement-fountain',
+  'road-straight','road-corner','road-intersection','road-split','road-straight-lightposts',
+  'building-small-a','building-small-b','building-small-c','building-small-d','building-garage'];
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+renderer.setSize(innerWidth,innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#8ec5e8');
+scene.fog = new THREE.Fog('#8ec5e8', 18, 45);
+
+const camera = new THREE.PerspectiveCamera(45, innerWidth/innerHeight, 0.1, 200);
+camera.position.set(11, 9, 13);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0,0.5,0);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI/2 - 0.05;
+
+scene.add(new THREE.HemisphereLight('#bfe3ff','#6b7a55',2.0));
+const sun = new THREE.DirectionalLight('#fff6e0', 2.2);
+sun.position.set(8,14,6);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048,2048);
+const d = 14;
+Object.assign(sun.shadow.camera,{left:-d,right:d,top:d,bottom:-d,near:1,far:40});
+sun.shadow.bias = -0.0008;
+scene.add(sun);
+
+const loader = new GLTFLoader();
+const models = Object.fromEntries(await Promise.all(NAMES.map(async n => {
+  const gltf = await loader.loadAsync(BASE + n + '.glb');
+  gltf.scene.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return [n, gltf.scene];
+})));
+document.getElementById('status').textContent = NAMES.length + ' GLB models loaded (Kenney, CC0)';
+
+// Tile size straight from the geometry, so the grid never has to be guessed.
+const TILE = new THREE.Box3().setFromObject(models['grass']).getSize(new THREE.Vector3()).x;
+
+const R = Math.PI/2;
+// . = grass, t/T = trees, p = pavement, f = fountain, a-d/g = buildings, S/L/I = road.
+// Cell = model letter + optional quarter-turns (omit for a random turn). 11 x 9 grid.
+const MAP = `
+ t  .  T  .  t  S1 t  .  T  .  t
+ .  a0 b0 .  T  S1 a2 .  b1 .  .
+ .  p  p  .  .  L1 p  .  p  .  T
+ .  .  .  .  .  S1 .  .  .  .  .
+ S0 L0 S0 S0 S0 I0 S0 S0 L0 S0 S0
+ .  .  .  .  .  S1 .  .  .  .  .
+ .  c0 d0 .  f0 L1 g2 c1 .  .  .
+ .  p  p  .  .  S1 p  p  .  .  T
+ t  .  T  .  t  S1 t  .  T  .  t
+`;
+
+const ROADS = {S:'road-straight', L:'road-straight-lightposts',
+               X:'road-corner', I:'road-intersection', Y:'road-split'};
+const BUILDINGS = {a:'building-small-a', b:'building-small-b', c:'building-small-c',
+                   d:'building-small-d', g:'building-garage'};
+
+const rows = MAP.trim().split('\n').map(r => r.trim().split(/\s+/));
+const village = new THREE.Group();
+const rand = (n => () => (n = n*16807 % 2147483647) / 2147483647)(42);
+
+for (let z = 0; z < rows.length; z++) {
+  for (let x = 0; x < rows[z].length; x++) {
+    const cell = rows[z][x];
+    const px = (x - (rows[z].length-1)/2) * TILE;
+    const pz = (z - (rows.length-1)/2) * TILE;
+    const key = cell[0];
+    const turn = cell.length > 1 ? +cell[1] : Math.floor(rand()*4);
+
+    const place = (name, rot = 0) => {
+      const o = models[name].clone(true);
+      o.position.set(px, 0, pz);
+      o.rotation.y = rot;
+      village.add(o);
+      return o;
+    };
+
+    if (key in ROADS)          place(ROADS[key], (turn+1)*R);
+    else if (key in BUILDINGS) { place('pavement'); place(BUILDINGS[key], turn*R); }
+    else if (key === 'p')      place('pavement');
+    else if (key === 'f')      place('pavement-fountain', turn*R);
+    else if (key === 't')      place('grass-trees', turn*R);
+    else if (key === 'T')      place('grass-trees-tall', turn*R);
+    else                       place('grass', turn*R);
+  }
+}
+scene.add(village);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth,innerHeight);
+});
+
+renderer.setAnimationLoop(() => { controls.update(); renderer.render(scene,camera); });
+</script>
+</body>
+</html>
