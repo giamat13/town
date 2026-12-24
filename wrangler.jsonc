@@ -1,0 +1,6 @@
+{
+  "name": "town",
+  "compatibility_date": "2026-12-24",
+  "assets": { "directory": "./public" },
+  "routes": [{ "pattern": "town.giamat13.com", "custom_domain": true }]
+}
