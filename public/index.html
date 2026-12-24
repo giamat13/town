@@ -1,6 +1,23 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<!-- Google tag (gtag.js) -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=G-SB062H8H40"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+  gtag('config', 'G-SB062H8H40');
+  // one event per control, so reports show what gets clicked: click_realia, change_dist, ...
+  const track = verb => e => {
+    const el = e.target.closest?.(verb === 'click' ? 'button,a' : 'input');
+    const name = el && (el.dataset.ga || el.dataset.mode && el.textContent || el.id || 'link');
+    if (name) gtag('event', (verb + '_' + name.trim().toLowerCase().replace(/[^a-z0-9]+/g,'_')).slice(0,40),
+                   el.type === 'range' ? {value: +el.value} : {link_url: el.href});
+  };
+  addEventListener('click', track('click'));
+  addEventListener('change', track('change'));
+</script>
 <meta charset="utf-8">
 <title>Infinite 3D Village</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -175,11 +192,12 @@ const gltfLoader = new GLTFLoader(phManager);
 const shadowed = o => { o.traverse(m => { if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; } }); return o; };
 const sizeOf = o => new THREE.Box3().setFromObject(o).getSize(new THREE.Vector3());
 
-async function loadAll(entries, label){       // [[key,url],…] -> {key: Object3D}
+async function loadAll(entries, label, owner){       // [[key,url],…] -> {key: Object3D}
   let done = 0;
   const out = await Promise.all(entries.map(async ([k,url]) => {
     const g = await gltfLoader.loadAsync(url);
-    progress(++done, entries.length, `${label} — ${done}/${entries.length} · ${k}`);
+    ++done;
+    if (modeName === owner) progress(done, entries.length, `${label} — ${done}/${entries.length} · ${k}`);   // silent while preloading
     return [k, shadowed(g.scene)];
   }));
   return Object.fromEntries(out);
@@ -365,7 +383,7 @@ async function midAssets(){
   const names = ['grass','grass-trees','grass-trees-tall','pavement','pavement-fountain',
     'road-straight','road-straight-lightposts','road-intersection',
     'building-small-a','building-small-b','building-small-c','building-small-d','building-garage'];
-  const m = await loadAll(names.map(n => [n, BASE+n+'.glb']), 'Kenney GLBs');
+  const m = await loadAll(names.map(n => [n, BASE+n+'.glb']), 'Kenney GLBs', 'mid');
   const k = TILE / sizeOf(m['grass']).x;                        // Kenney tile -> world tile
   const put = (g, name, turn=0) => {
     const o = m[name].clone(true);
@@ -461,9 +479,9 @@ async function highAssets(){
     grassA:'grass_medium_01', grassB:'grass_bermuda_01', moss:'moss_01',
     boulder:'boulder_01', rocks:'rock_moss_set_01', rock7:'rock_07', rock9:'rock_09', stone:'stone_01',
   };
-  const m = await loadAll(Object.entries(ids).map(([k,v]) => [k, model(v)]), 'photoscans');
+  const m = await loadAll(Object.entries(ids).map(([k,v]) => [k, model(v)]), 'photoscans', 'high');
 
-  loadtext.textContent = 'HDRI sky…';
+  if (modeName === 'high') loadtext.textContent = 'HDRI sky…';
   const hdr = await new RGBELoader().loadAsync(PH + 'HDRIs/hdr/1k/kloofendal_48d_partly_cloudy_puresky_1k.hdr');
   hdr.mapping = THREE.EquirectangularReflectionMapping;
 
@@ -697,7 +715,10 @@ const blurbs = {
   mid:  'Toytown — Kenney City Builder GLBs (CC0) with built-in interiors',
   high: 'Realia — 80 Poly Haven photoscans, furnished flats, HDRI sky (CC0)',
 };
-const cache = {};
+const cache = {};                               // name -> promise, shared by clicks and preload
+const getAssets = name => cache[name] ??= builders[name]().then(
+  m => (m.ready = true, m),
+  e => { delete cache[name]; throw e; });         // failed download: retry on next click
 
 async function setMode(name){
   if (modeName === name) return;
@@ -707,13 +728,12 @@ async function setMode(name){
   for (const [,g] of chunks) if (g) scene.remove(g);
   chunks.clear(); pending = [];
 
-  if (!cache[name]) {
+  const pendingAssets = cache[name];
+  if (!(await Promise.race([pendingAssets, null]))?.ready)
     showLoad(titles[name], name === 'high' ? 'photoscanned models — a few hundred MB, one time' : '');
-    cache[name] = await builders[name]();
-  }
-  hideLoad();
+  const m = await getAssets(name);
   if (modeName !== name) return;          // user switched again mid-load
-  const m = cache[name];
+  hideLoad();
   mode = m;
 
   scene.environment = m.env || null;
@@ -765,7 +785,7 @@ renderer.setAnimationLoop(() => {
   renderer.render(scene, camera);
 });
 
-setMode('mid');
+setMode('mid').then(() => getAssets('high')).catch(console.warn);   // Realia downloads in the background
 </script>
 </body>
 </html>
