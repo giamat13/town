@@ -1,13 +1,12 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- Google tag (gtag.js) -->
-<script async src="https://www.googletagmanager.com/gtag/js?id=G-SB062H8H40"></script>
+<!-- Google tag: container GTM-MWM65G4C -> GA4 G-SB062H8H40 -->
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-MWM65G4C"></script>
 <script>
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
   gtag('js', new Date());
-  gtag('config', 'G-SB062H8H40');
   // one event per control, so reports show what gets clicked: click_realia, change_dist, ...
   const track = verb => e => {
     const el = e.target.closest?.(verb === 'click' ? 'button,a' : 'input');
